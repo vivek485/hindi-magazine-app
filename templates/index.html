@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>हिंदी मैगज़ीन डेटा कलेक्टर</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>हिंदी मैगज़ीन डेटा कलेक्टर</h1>
+            <p class="subtitle">अपने लेख और सामग्री यहाँ जमा करें</p>
+        </header>
+
+        <form id="articleForm" class="article-form">
+            <div class="form-group">
+                <label for="title">शीर्षक (Title) *</label>
+                <input type="text" id="title" name="title" placeholder="लेख का शीर्षक लिखें..." required>
+            </div>
+
+            <div class="form-group">
+                <label for="author">लेखक (Author)</label>
+                <input type="text" id="author" name="author" placeholder="लेखक का नाम">
+            </div>
+
+            <div class="form-group">
+                <label>लेख की सामग्री (Content) *</label>
+                <div id="editor"></div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">जमा करें</span>
+                    <span class="btn-loading" style="display:none;">भेजा जा रहा है...</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="clearBtn">साफ़ करें</button>
+            </div>
+        </form>
+
+        <div id="message" class="message" style="display:none;"></div>
+
+        <section class="entries-section">
+            <h2>पिछली प्रविष्टियाँ</h2>
+            <div id="entriesList" class="entries-list">
+                <p class="loading-text">लोड हो रहा है...</p>
+            </div>
+        </section>
+    </div>
+
+    <script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+    <script>
+        const quill = new Quill('#editor', {
+            theme: 'snow',
+            placeholder: 'यहाँ अपना लेख लिखें...',
+            modules: {
+                toolbar: [
+                    [{ 'header': [1, 2, 3, false] }],
+                    ['bold', 'italic', 'underline', 'strike'],
+                    [{ 'color': [] }, { 'background': [] }],
+                    [{ 'align': [] }],
+                    ['blockquote'],
+                    [{ 'list': 'ordered' }, { 'list': 'bullet' }],
+                    [{ 'indent': '-1' }, { 'indent': '+1' }],
+                    ['clean']
+                ]
+            }
+        });
+
+        document.getElementById('clearBtn').addEventListener('click', function() {
+            quill.setContents([]);
+        });
+
+        document.getElementById('articleForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const content = quill.root.innerHTML.trim();
+            const textContent = quill.getText().trim();
+            if (!textContent) {
+                showMessage('कृपया लेख की सामग्री लिखें।', 'error');
+                return;
+            }
+
+            const submitBtn = this.querySelector('button[type="submit"]');
+            submitBtn.querySelector('.btn-text').style.display = 'none';
+            submitBtn.querySelector('.btn-loading').style.display = 'inline';
+            submitBtn.disabled = true;
+
+            const payload = {
+                title: document.getElementById('title').value,
+                author: document.getElementById('author').value,
+                content: content
+            };
+
+            try {
+                const response = await fetch('/api/submit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (result.status === 'success') {
+                    showMessage('आपका लेख सफलतापूर्वक जमा हो गया!', 'success');
+                    this.reset();
+                    quill.setContents([]);
+                    loadEntries();
+                } else {
+                    showMessage('त्रुटि: ' + result.message, 'error');
+                }
+            } catch (err) {
+                showMessage('सर्वर से कनेक्ट नहीं हो सका।', 'error');
+            } finally {
+                submitBtn.querySelector('.btn-text').style.display = 'inline';
+                submitBtn.querySelector('.btn-loading').style.display = 'none';
+                submitBtn.disabled = false;
+            }
+        });
+
+        function showMessage(text, type) {
+            const msg = document.getElementById('message');
+            msg.textContent = text;
+            msg.className = 'message ' + type;
+            msg.style.display = 'block';
+            setTimeout(() => { msg.style.display = 'none'; }, 5000);
+        }
+
+        async function loadEntries() {
+            try {
+                const response = await fetch('/api/entries');
+                const result = await response.json();
+                const container = document.getElementById('entriesList');
+                if (result.status === 'success' && result.data.length > 0) {
+                    container.innerHTML = result.data.reverse().map(entry => `
+                        <div class="entry-card">
+                            <h3>${entry['शीर्षक'] || entry['title'] || 'बिना शीर्षक'}</h3>
+                            <div class="entry-meta">
+                                <span>लेखक: ${entry['लेखक'] || entry['author'] || 'अज्ञात'}</span>
+                            </div>
+                            <div class="entry-content">${entry['सामग्री'] || entry['content'] || ''}</div>
+                        </div>
+                    `).join('');
+                } else {
+                    container.innerHTML = '<p class="no-entries">अभी तक कोई प्रविष्टि नहीं है।</p>';
+                }
+            } catch (err) {
+                document.getElementById('entriesList').innerHTML = '<p class="no-entries">प्रविष्टियाँ लोड नहीं हो सकीं।</p>';
+            }
+        }
+
+        loadEntries();
+    </script>
+</body>
+</html>
